@@ -668,6 +668,9 @@ export default function FilesSection({
     setLoadingMore(true);
     getFiles({ limit: PAGE_SIZE, offset: data.files.length, q: q || undefined, sort, order })
       .then((next) => {
+        // Again on landing: a refresh that went out while this page was in
+        // flight asked for the old row count (review of #242).
+        generationRef.current += 1;
         setData((prev) => {
           if (!prev) return next;
           // Dedupe on id: an upload landing between page fetches shifts offsets.
