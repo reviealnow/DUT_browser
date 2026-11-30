@@ -705,6 +705,34 @@ describe("the host key, where the operator already is", () => {
     expect(screen.getByText(/ssh-keygen -R/)).toBeTruthy();
   });
 
+  it("scans once when opened, not again on every poll of the page", async () => {
+    // Each read runs ssh-keyscan against the box: a connection that never
+    // logs in. Repeated every few seconds, that is exactly what OpenSSH's
+    // PerSourcePenalties (or fail2ban) punishes, and the box then refuses
+    // this machine's address for everything, a human's own ssh included.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await openDetails(keyStatus({ known: true, matches: true }));
+      // A real poll parses a new response every time. Handing back the same
+      // array would let React skip the re-render that causes the rescan.
+      getCollectors.mockImplementation(async () => [collector()]);
+      const polls = getCollectors.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(20_000);
+      // The page did poll, so the panel was re-rendered with fresh props ...
+      expect(getCollectors.mock.calls.length).toBeGreaterThan(polls);
+      // ... and the box was still asked only once.
+      expect(getCollectorHostKey).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads again when asked to", async () => {
+    await openDetails(keyStatus({ known: true, matches: true }));
+    button("Re-read")!.click();
+    await waitFor(() => expect(getCollectorHostKey).toHaveBeenCalledTimes(2));
+  });
+
   it("does not read an unreachable box as a changed key", async () => {
     await openDetails(keyStatus({
       known: true,

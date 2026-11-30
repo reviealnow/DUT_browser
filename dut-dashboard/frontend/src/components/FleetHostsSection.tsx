@@ -804,21 +804,31 @@ function HostKeyPanel({
 }) {
   const [state, setState] = useState<HostKeyStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  // Held in a ref so that a new `onError` does not count as a reason to scan.
+  // The parent passes an inline arrow, which is new on every render, and the
+  // page re-renders on its five-second poll.
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   const read = useCallback(async () => {
     setBusy(true);
     try {
       setState(await getCollectorHostKey(collector.id));
     } catch (err) {
-      onError(humanizeApiError(err));
+      onErrorRef.current(humanizeApiError(err));
     } finally {
       setBusy(false);
     }
-  }, [collector.id, onError]);
+  }, [collector.id]);
 
+  // Every read is an `ssh-keyscan` against the box: a connection that never
+  // logs in. Scan when the panel opens and when the address it would scan
+  // changes, and otherwise only on Re-read. Rescanning on every render got
+  // the dashboard machine refused by the box's sshd (OpenSSH
+  // PerSourcePenalties), for every login from that address, not just this one.
   useEffect(() => {
     void read();
-  }, [read]);
+  }, [read, collector.ip, collector.port]);
 
   if (!state) {
     return <div className="setting-hint">{busy ? "Reading the host key…" : ""}</div>;
